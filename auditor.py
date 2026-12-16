@@ -11,6 +11,18 @@ def check_citations(answer, hits):
             "grounding_verified": False}
 
 
+def exact_support(answer, hits):
+    """Conservative extractive gate. Paraphrases remain uncertain, not verified."""
+    def sentences(text):
+        text=re.sub(r"\[\d+\]", "", text)
+        text=re.sub(r"[*_]", "", text)
+        return [re.sub(r"\s+", " ", t).strip(" .!?").casefold()
+                for t in re.split(r"(?<=[.!?])\s+|\n+", text) if t.strip(" .!?")]
+    claims=sentences(answer)
+    evidence={s for p,_ in hits for s in sentences(p.text)}
+    return bool(claims) and all(c in evidence for c in claims)
+
+
 def audit_answer(question, answer, hits, judge):
     """Judge is a separate callable returning JSON, never trusted as proof of correctness."""
     baseline = check_citations(answer, hits)
@@ -30,6 +42,8 @@ def audit_answer(question, answer, hits, judge):
             i, quote = c["evidence_id"], c["quote"]
             if type(i) is not int or not 1 <= i <= len(hits) or not isinstance(quote,str) or not quote.strip() or quote not in hits[i-1][0].text:
                 return {**baseline, "judgment":"uncertain", "reason":"Invalid evidence quote"}
+        if status=="supported" and not exact_support(answer,hits):
+            return {**baseline,"judgment":"uncertain","reason":"Model support lacks exact sentence-level corroboration","claims":claims}
         return {**baseline, "judgment": status, "claims":claims}
     except (ValueError, KeyError, TypeError, OSError):
         return {**baseline, "judgment":"uncertain", "reason":"Auditor failed or returned malformed output"}

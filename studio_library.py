@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from documents import SUPPORTED
 from workspace import Workspace
+from research_tools import followup_context, export_report
 
 MAX_FILE = 10 * 1024 * 1024
 MAX_FILES = 100
@@ -17,7 +18,8 @@ MAX_LIBRARY = 40
 
 
 class Library:
-    def __init__(self, root):
+    def __init__(self, root, postgres=None):
+        self.postgres=postgres
         self.root = Path(root).resolve()
         self.root.mkdir(parents=True, exist_ok=True)
         self.catalog = self.root / "catalog.sqlite"
@@ -28,6 +30,8 @@ class Library:
                 created TEXT NOT NULL, question TEXT NOT NULL, model TEXT, result TEXT NOT NULL,
                 FOREIGN KEY(collection) REFERENCES collections(id));
             """)
+            if "thread" not in {r[1] for r in db.execute("PRAGMA table_info(history)")}:
+                db.execute("ALTER TABLE history ADD COLUMN thread TEXT NOT NULL DEFAULT 'legacy'")
 
     def connect(self):
         db = sqlite3.connect(self.catalog, timeout=30)
@@ -68,7 +72,7 @@ class Library:
         docs = p / "documents"
         if docs.is_symlink() or docs.resolve().parent != p:
             raise ValueError("Invalid document location.")
-        return Workspace(docs,p/"index.sqlite")
+        return Workspace(docs,p/"index.sqlite",store=self.postgres)
 
     def files(self, ident):
         return [{"name":p.name,"size":p.stat().st_size} for p in sorted(self.workspace(ident).directory.iterdir())
@@ -103,23 +107,40 @@ class Library:
             raise ValueError("Document could not be extracted; upload rejected.") from None
         return {"count":count,"files":self.files(ident)}
 
-    def ask(self, ident, question, model=None, embedding=None, auditor=None, nomic_prefix=False):
+    def ask(self, ident, question, model=None, embedding=None, auditor=None, nomic_prefix=False, thread=None, followup=False):
         if not isinstance(question,str):
             raise ValueError("Invalid question.")
+        thread=thread or uuid.uuid4().hex
+        if not isinstance(thread,str) or not re.fullmatch(r"[0-9a-f]{32}",thread):
+            raise ValueError("Invalid conversation ID.")
         w = self.workspace(ident)
-        result=w.ask(question,model=model,embedding_model=embedding,auditor_model=auditor,nomic_prefix=nomic_prefix)
+        earlier=[h for h in self.history(ident) if h["thread"]==thread] if followup else []
+        query,prompt=followup_context(question,earlier)
+        result=w.ask(question,model=model,embedding_model=embedding,auditor_model=auditor,nomic_prefix=nomic_prefix,retrieval_query=query,generation_question=prompt)
+        result["thread"]=thread
         with closing(self.connect()) as db, db:
-            db.execute("INSERT INTO history(collection,created,question,model,result) VALUES (?,?,?,?,?)",
-                       (ident,datetime.now(timezone.utc).isoformat(),question,model,json.dumps(result)))
+            db.execute("INSERT INTO history(collection,created,question,model,result,thread) VALUES (?,?,?,?,?,?)",
+                       (ident,datetime.now(timezone.utc).isoformat(),question,model,json.dumps(result),thread))
         return result
 
     def history(self, ident):
         self.base(ident)
         with closing(self.connect()) as db:
-            rows=db.execute("SELECT id,created,question,model,result FROM history WHERE collection=? ORDER BY id DESC LIMIT 50",(ident,)).fetchall()
-        return [{"id":i,"created":d,"question":q,"model":m,"result":json.loads(r)} for i,d,q,m,r in rows]
+            rows=db.execute("SELECT id,created,question,model,result,thread FROM history WHERE collection=? ORDER BY id DESC LIMIT 50",(ident,)).fetchall()
+        return [{"id":i,"created":d,"question":q,"model":m,"result":json.loads(r),"thread":t} for i,d,q,m,r,t in rows]
 
     def clear_history(self, ident):
         self.base(ident)
         with closing(self.connect()) as db,db:
             db.execute("DELETE FROM history WHERE collection=?",(ident,))
+
+    def report(self,ident,entry_id):
+        self.base(ident)
+        if type(entry_id) is not int:
+            raise ValueError("Invalid report ID.")
+        with closing(self.connect()) as db:
+            row=db.execute("SELECT h.created,h.question,h.model,h.result,c.name FROM history h JOIN collections c ON c.id=h.collection WHERE h.collection=? AND h.id=?",(ident,entry_id)).fetchone()
+        if not row:
+            raise ValueError("Report not found.")
+        created,question,model,result,name=row
+        return export_report({"created":created,"question":question,"model":model,"result":json.loads(result)},name)

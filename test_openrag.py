@@ -26,7 +26,7 @@ class OpenRAGTests(unittest.TestCase):
             root = Path(d)
             text = "abcdefghijklmnop"
             (root / "a.md").write_text(text, encoding="utf-8")
-            (root / "ignored.csv").write_text("ignore", encoding="utf-8")
+            (root / "ignored.bin").write_text("ignore", encoding="utf-8")
             chunks = load_passages(root, size=8, overlap=2)
             self.assertEqual([p.start for p in chunks], [0, 6, 12])
             for p in chunks:

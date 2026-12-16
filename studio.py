@@ -53,7 +53,7 @@ def make_handler(library, token, port, models, embedding, auditor, nomic):
                 with lock:
                     ident=data.get("library")
                     if self.path=="/api/catalog":
-                        result={"libraries":library.collections(),"models":models,"embedding":bool(embedding),"auditor":bool(auditor)}
+                        result={"libraries":library.collections(),"models":models,"embedding":bool(embedding),"auditor":bool(auditor),"auditor_model":auditor}
                     elif self.path=="/api/create":
                         result={"id":library.create(data.get("name"))}
                     elif self.path=="/api/library":

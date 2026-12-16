@@ -72,8 +72,10 @@ class Index:
         return [(self.passages[i], score) for score, i in scored[:limit]]
 
 
-def generate(question, hits, model):
-    """Send retrieved evidence to an explicitly selected local Ollama model."""
+def generate(question, hits, model, backend="ollama"):
+    """Send retrieved evidence to an explicitly selected loopback model service."""
+    if backend not in {"ollama", "lmstudio"}:
+        raise ValueError("Unsupported local backend")
     if not hits:
         return "No matching evidence found."
     evidence = [
@@ -88,13 +90,20 @@ def generate(question, hits, model):
             {"role": "user", "content": json.dumps({"question": question, "evidence": evidence}, ensure_ascii=False)}
         ]
     }
-    req = urllib.request.Request("http://127.0.0.1:11434/api/chat",
+    if backend == "lmstudio":
+        url = "http://127.0.0.1:1234/v1/chat/completions"
+    else:
+        url = "http://127.0.0.1:11434/api/chat"
+    req = urllib.request.Request(url,
                                  data=json.dumps(payload).encode("utf-8"),
                                  headers={"Content-Type": "application/json"})
     # Do not use environment-configured HTTP proxies for local document data.
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     with opener.open(req, timeout=120) as response:
-        return json.load(response)["message"]["content"]
+        result = json.load(response)
+        if backend == "lmstudio":
+            return result["choices"][0]["message"]["content"]
+        return result["message"]["content"]
 
 
 def main():
@@ -102,7 +111,8 @@ def main():
     parser.add_argument("directory", help="Directory containing UTF-8 .txt and .md files")
     parser.add_argument("question")
     parser.add_argument("--top-k", type=int, default=3)
-    parser.add_argument("--model", help="Optional local Ollama model name")
+    parser.add_argument("--model", help="Optional local model identifier")
+    parser.add_argument("--backend", choices=("ollama", "lmstudio"), default="ollama")
     args = parser.parse_args()
     try:
         hits = Index(load_passages(args.directory)).search(args.question, args.top_k)
@@ -110,7 +120,7 @@ def main():
             print("No matching evidence found.")
             return
         if args.model:
-            print(generate(args.question, hits, args.model))
+            print(generate(args.question, hits, args.model, args.backend))
             print("\nRetrieved evidence (model citations are not independently verified):")
         for i, (p, score) in enumerate(hits, 1):
             print(f"\n[{i}] {p.source}:{p.start}-{p.end} (score={score:.3f})\n{p.text}")

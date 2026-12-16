@@ -28,6 +28,16 @@ python openrag.py examples "What is RAG?" --model qwen2.5:3b
 
 The generator sends retrieved passages and your question to the service at 127.0.0.1:11434. Downloading models requires internet access; search itself is offline. Only use a trusted local model and service. Model-generated claims and citation IDs are not independently verified. Prompt injection remains a risk; inspect the original excerpts before relying on answers. Do not publish confidential documents.
 
+## LM Studio and DeepSeek
+
+Alternatively, run LM Studio's local API server on loopback (127.0.0.1), port 1234. Load a model such as DeepSeek-R1-Distill-Qwen-7B or Qwen2.5-1.5B-Instruct. Use the exact model identifier returned by the local server's `/v1/models` endpoint.
+
+```sh
+python openrag.py examples "What is RAG?" --backend lmstudio --model YOUR_LOCAL_MODEL_ID
+```
+
+Model files are not bundled with this repository. Obtain weights from trusted sources, review their individual licenses, and use only models suitable for your hardware. Both supported backends are loopback-only at their configured default ports; use trusted local services. Local inference quality and grounding need separate evaluation.
+
 ## Roadmap
 
 - [x] Local text/Markdown ingestion, overlapping chunks and BM25 retrieval

@@ -4,7 +4,7 @@ A local-first, open-source retrieval-augmented generation framework. Start with 
 
 ## Status
 
-Early prototype (pre-release). Python 3.10+; no third-party Python dependencies. No account, paid API, or subscription required. Supports UTF-8 text, Markdown and CSV; optional dependencies add PDF, DOCX and XLSX. Retrieval defaults to BM25; optional LM Studio embeddings enable hybrid search. The optional local model is not required for search.
+Version 0.1.0-alpha (experimental source preview). Python 3.10+; no third-party Python dependencies. No account, paid API, or subscription required. Supports UTF-8 text, Markdown and CSV; optional dependencies add PDF, DOCX and XLSX. Retrieval defaults to BM25; optional LM Studio embeddings enable hybrid search. The optional local model is not required for search.
 
 ## Quick start
 
@@ -46,7 +46,7 @@ Install optional document converters into a separate virtual environment:
 python -m pip install pypdf python-docx openpyxl
 ```
 
-PDF excerpts include one-based page numbers, Excel excerpts include sheet names, and offsets refer to extracted text. Scanned images need an OCR stage (not yet implemented). XLSX extraction uses cached values rather than calculating formulas. Complex document layout is not preserved.
+PDF excerpts include one-based page numbers, Excel excerpts include sheet names, and offsets refer to extracted text. Scanned images require the optional, separately provisioned OCR stage. XLSX extraction uses cached values rather than calculating formulas. Complex document layout is not preserved.
 
 With a local LM Studio embedding model loaded, enable hybrid BM25 + semantic search:
 
@@ -54,7 +54,7 @@ With a local LM Studio embedding model loaded, enable hybrid BM25 + semantic sea
 python openrag.py examples "How does a system find relevant evidence?" --embedding-model YOUR_EMBEDDING_ID --nomic-prefix --backend lmstudio --model YOUR_GENERATOR_ID
 ```
 
-Use the Nomic prefix flag only for models that require these retrieval task prefixes. The current implementation computes document embeddings on demand in memory; the similarity threshold is provisional. Citation checks detect missing or out-of-range numerical citations but do not establish factual entailment.
+Use the Nomic prefix flag only for models that require these retrieval task prefixes. The basic CLI computes document embeddings on demand; the workspace additionally caches them in its database. the similarity threshold is provisional. Citation checks detect missing or out-of-range numerical citations but do not establish factual entailment.
 
 ## Optional framework interoperability
 
@@ -62,20 +62,52 @@ Haystack: install a compatible version of `haystack-ai` separately (Python 3.11+
 
 PageIndex: `pageindex_adapter.read_outline(path)` imports a local PageIndex JSON export and preserves section hierarchy and inclusive page ranges. This is outline metadata only; it does not generate PageIndex trees, extract PDF evidence from them, or require a cloud API.
 
+## Local web workspace
+
+From the repository directory:
+
+```sh
+python webapp.py examples
+```
+
+Open http://127.0.0.1:8798. To enable AI, add `--model YOUR_GENERATOR_ID --embedding-model YOUR_EMBEDDING_ID --nomic-prefix`. To request a separate model review, also add `--auditor-model YOUR_DISTINCT_AUDITOR_ID`. The auditor checks cited quotes but is not proof of factual accuracy. The browser interface is experimental and loopback-only; do not expose it as a hosted multi-user service.
+
+The workspace stores extracted passages and embedding vectors in SQLite by default (`private_documents/index.sqlite`). This database is not encrypted. Keep it private, including backups; deleting a source file does not securely erase prior storage. Refresh rebuilds the snapshot; embedding cache entries persist until explicitly cleared. Use `Store.clear()` to clear all snapshots and cached embeddings. Do not reuse an embedding model ID for different weights.
+
+## PostgreSQL and pgvector (experimental, live validation pending)
+
+Create a dedicated PostgreSQL database with the vector extension installed by its administrator. Install `psycopg[binary]` in your OpenRAG environment, configure the `OPENRAG_POSTGRES_DSN` environment variable privately, and run `python webapp.py examples --postgres --embedding-dimensions 768`. The adapter uses an isolated openrag schema and parameterized SQL. Do not point it at an existing production database. Native pgvector nearest-neighbor search is exposed through the adapter; the current workspace hybrid ranking uses cached vectors in memory.
+
+## DeepSeek OCR 2 (experimental, live validation pending)
+
+OCR requires separately obtained and reviewed local DeepSeek OCR 2 weights and model code, a compatible CUDA/PyTorch/Transformers/FlashAttention environment, and pypdfium2 for PDFs. Follow the upstream environment instructions in a separate environment. Never approve unreviewed model code. The adapter does not download weights automatically.
+
+```sh
+python ocr_adapter.py scanned.pdf --model-dir PATH_TO_REVIEWED_MODEL --output-dir NEW_OUTPUT_DIRECTORY --allow-reviewed-code
+python openrag.py NEW_OUTPUT_DIRECTORY "What does the document say?"
+```
+
+The OCR command outputs Markdown for subsequent indexing. Original images and PDFs are not modified. OCR text must be checked against the source.
+
 ## Roadmap
 
 - [x] Local text/Markdown ingestion, overlapping chunks and BM25 retrieval
 - [x] CLI evidence display and optional local generation adapter
 - [x] Automated unit test suite and CI configuration
-- [ ] Persistent index and incremental ingestion
+- [x] Persistent SQLite snapshots and embedding cache
+- [ ] Incremental ingestion and secure deletion
+- [ ] Live PostgreSQL/pgvector validation
 - [x] Text extraction for PDF, DOCX, XLSX and CSV
-- [ ] OCR for scanned documents
+- [ ] Live OCR inference validation (adapter implemented)
 - [x] Local embeddings and in-memory hybrid retrieval
 - [x] PageIndex outline import
-- [ ] Full PageIndex retrieval and validated Haystack integration
+- [x] Haystack lexical retrieval integration
+- [ ] Full PageIndex retrieval
 - [x] Missing/out-of-range citation ID detection
-- [ ] Factual grounding verification and retrieval/generation evaluation
-- [ ] Accessible local web interface and security hardening
+- [x] Optional second-model audit and deterministic quote checks
+- [ ] Live second-model benchmarking and comprehensive factual grounding evaluation
+- [x] Local browser interface
+- [ ] Accessibility and security qualification
 - [ ] Versioned releases and contribution documentation
 
 Contributions and reproducible bug reports are welcome through GitHub issues and pull requests. Do not include private data or secrets in reports. This project is independent and makes no claim of affiliation or endorsement by OpenAI.

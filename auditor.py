@@ -1,7 +1,6 @@
 """Conservative citation audit: deterministic checks plus optional separate local model."""
 import json
 import re
-from semantic import embed  # no model is invoked on import
 
 
 def check_citations(answer, hits):
@@ -20,7 +19,9 @@ def audit_answer(question, answer, hits, judge):
     evidence = [{"id": i, "text": p.text} for i,(p,_) in enumerate(hits,1)]
     payload = json.dumps({"question":question,"answer":answer,"evidence":evidence}, ensure_ascii=False)
     try:
-        result = json.loads(judge(payload))
+        raw = judge(payload).strip()
+        fence = re.fullmatch(r"```(?:json)?\s*([\s\S]*?)\s*```", raw, re.IGNORECASE)
+        result = json.loads(fence.group(1) if fence else raw)
         status = result["verdict"]
         claims = result["claims"]
         if status not in {"supported","unsupported","uncertain"} or not isinstance(claims,list) or not claims:

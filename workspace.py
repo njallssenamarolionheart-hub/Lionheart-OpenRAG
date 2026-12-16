@@ -7,11 +7,11 @@ from auditor import check_citations, audit_answer, local_judge
 
 
 class Workspace:
-    def __init__(self, directory, database):
+    def __init__(self, directory, database, store=None):
         self.directory = Path(directory).resolve(strict=True)
         if not self.directory.is_dir():
             raise ValueError("Document directory required")
-        self.store = Store(database)
+        self.store = store if store is not None else Store(database)
         self.collection = str(self.directory)
 
     def refresh(self):

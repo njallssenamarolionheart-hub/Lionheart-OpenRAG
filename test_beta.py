@@ -48,10 +48,11 @@ class BetaTests(unittest.TestCase):
         self.assertIn("off",next(x for x in calls if x[1]=="load"))
         with self.assertRaises(RuntimeError):m.ensure("not-approved")
 
-    def test_benchmark_reports_false_accepts(self):
+    def test_benchmark_blocks_false_accepts(self):
         def judge(payload):
             d=json.loads(payload)
             return json.dumps({"verdict":"supported","claims":[{"evidence_id":1,"quote":d["evidence"][0]["text"],"claim":"test"}]})
         r=evaluate(judge)
-        self.assertGreater(r["false_accepts"],0)
+        self.assertEqual(r["false_accepts"],0)
+        self.assertGreater(r["uncertain"],0)
         self.assertEqual(r["total"],10)

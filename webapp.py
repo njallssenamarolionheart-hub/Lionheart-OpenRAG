@@ -1,6 +1,7 @@
 """Local-only OpenRAG research interface. Run with a chosen document directory."""
 import argparse
 import json
+import os
 import secrets
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -75,6 +76,8 @@ def main():
     p.add_argument("directory")
     p.add_argument("--db",default="private_documents/index.sqlite")
     p.add_argument("--port",type=int,default=8798)
+    p.add_argument("--postgres",action="store_true",help="Use an explicitly configured dedicated PostgreSQL database")
+    p.add_argument("--embedding-dimensions",type=int,default=768)
     p.add_argument("--model")
     p.add_argument("--embedding-model")
     p.add_argument("--nomic-prefix",action="store_true")
@@ -82,7 +85,15 @@ def main():
     a=p.parse_args()
     if a.auditor_model and (not a.model or a.model==a.auditor_model):
         p.error("Specify distinct generator and auditor models")
-    workspace=Workspace(a.directory,a.db)
+    store=None
+    if a.postgres:
+        from postgres_store import PostgresStore
+        dsn=os.environ.get('OPENRAG_POSTGRES_DSN')
+        if not dsn:
+            p.error('Set OPENRAG_POSTGRES_DSN for your dedicated OpenRAG database')
+        store=PostgresStore(dsn,a.embedding_dimensions)
+        store.initialize()
+    workspace=Workspace(a.directory,a.db,store=store)
     print("Indexed",workspace.refresh(),"passages",flush=True)
     options=dict(model=a.model,embedding_model=a.embedding_model,nomic_prefix=a.nomic_prefix,
                  auditor_model=a.auditor_model)

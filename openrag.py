@@ -22,25 +22,26 @@ def tokenize(text):
 
 
 def load_passages(directory, size=1000, overlap=150):
-    """Read UTF-8 text and Markdown; source offsets are Unicode character indices."""
+    """Read supported documents; offsets refer to extracted text, page or sheet."""
     if not 0 <= overlap < size:
         raise ValueError("Require 0 <= overlap < size")
     root = Path(directory).resolve()
     if not root.is_dir():
         raise ValueError("Document directory does not exist")
+    from documents import SUPPORTED, extract
     passages = []
     for path in sorted(root.rglob("*")):
-        if path.is_symlink() or not path.is_file() or path.suffix.lower() not in {".txt", ".md"}:
+        if path.is_symlink() or not path.is_file() or path.suffix.lower() not in SUPPORTED:
             continue
         if not path.resolve().is_relative_to(root):
             continue
-        text = path.read_text(encoding="utf-8")
-        for start in range(0, len(text), size - overlap):
-            end = min(start + size, len(text))
-            if text[start:end].strip():
-                passages.append(Passage(path.relative_to(root).as_posix(), start, end, text[start:end]))
-            if end == len(text):
-                break
+        for suffix, text in extract(path):
+            for start in range(0, len(text), size - overlap):
+                end = min(start + size, len(text))
+                if text[start:end].strip():
+                    passages.append(Passage(path.relative_to(root).as_posix() + suffix, start, end, text[start:end]))
+                if end == len(text):
+                    break
     return passages
 
 
@@ -108,19 +109,25 @@ def generate(question, hits, model, backend="ollama"):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("directory", help="Directory containing UTF-8 .txt and .md files")
+    parser.add_argument("directory", help="Directory containing supported documents")
     parser.add_argument("question")
     parser.add_argument("--top-k", type=int, default=3)
     parser.add_argument("--model", help="Optional local model identifier")
     parser.add_argument("--backend", choices=("ollama", "lmstudio"), default="ollama")
     parser.add_argument("--embedding-model", help="Enable hybrid retrieval using a local LM Studio embedding model")
     parser.add_argument("--nomic-prefix", action="store_true", help="Use Nomic retrieval task prefixes")
+    parser.add_argument("--retriever", choices=("builtin", "haystack"), default="builtin")
     args = parser.parse_args()
+    if args.retriever == "haystack" and args.embedding_model:
+        parser.error("Haystack adapter is currently lexical only; use builtin for hybrid search")
     try:
         index = Index(load_passages(args.directory))
         if args.embedding_model:
             from semantic import hybrid_search
             hits = hybrid_search(index, args.question, args.embedding_model, args.top_k, nomic_prefix=args.nomic_prefix)
+        elif args.retriever == "haystack":
+            from haystack_adapter import haystack_search
+            hits = haystack_search(index.passages, args.question, args.top_k)
         else:
             hits = index.search(args.question, args.top_k)
         if not hits:
@@ -135,7 +142,7 @@ def main():
             print("\nRetrieved evidence (model citations are not independently verified):")
         for i, (p, score) in enumerate(hits, 1):
             print(f"\n[{i}] {p.source}:{p.start}-{p.end} (score={score:.3f})\n{p.text}")
-    except (OSError, ValueError, KeyError) as exc:
+    except (OSError, ValueError, KeyError, ImportError) as exc:
         parser.exit(1, f"OpenRAG error: {exc}\n")
 
 

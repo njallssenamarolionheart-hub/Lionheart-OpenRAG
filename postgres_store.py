@@ -4,6 +4,8 @@ Provision the vector extension separately with an authorized database administra
 No credentials or server addresses are bundled.
 """
 import math
+import hashlib
+import json
 
 
 class PostgresStore:
@@ -56,3 +58,28 @@ class PostgresStore:
                 FROM openrag.embeddings WHERE model=%s AND vector_dims(embedding)=%s
                 ORDER BY similarity DESC LIMIT %s""",
                 (self.vector_literal(vector),model,self.dimensions,limit)).fetchall()
+
+    def cached_embed(self, texts, model, embedder=None):
+        if embedder is None:
+            from semantic import embed
+            embedder=embed
+        keys=[hashlib.sha256(t.encode("utf-8")).hexdigest() for t in texts]
+        values,missing={},{}
+        with self.driver.connect(self.dsn) as db:
+            for k,t in zip(keys,texts):
+                row=db.execute("SELECT embedding::text FROM openrag.embeddings WHERE model=%s AND digest=%s AND vector_dims(embedding)=%s",
+                    (model,k,self.dimensions)).fetchone()
+                if row:
+                    values[k]=json.loads(row[0])
+                else:
+                    missing[k]=t
+        if missing:
+            vectors=embedder(list(missing.values()),model)
+            if len(vectors)!=len(missing):
+                raise ValueError("Unexpected embedding count")
+            for k,v in zip(missing,vectors):
+                self.vector_literal(v)
+                values[k]=v
+            for k in missing:
+                self.put_vector(model,k,values[k])
+        return [values[k] for k in keys]

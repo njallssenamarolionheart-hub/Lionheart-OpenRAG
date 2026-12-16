@@ -70,3 +70,29 @@ class DeepSeekOCR:
                         page.close()
         finally:
             document.close()
+
+
+def main():
+    import argparse
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("source")
+    p.add_argument("--model-dir",required=True)
+    p.add_argument("--output-dir",required=True)
+    p.add_argument("--allow-reviewed-code",action="store_true")
+    a=p.parse_args()
+    source=Path(a.source).resolve(strict=True)
+    output=Path(a.output_dir)
+    if output.exists():
+        p.error("Choose a new output directory; existing files will not be overwritten")
+    model=DeepSeekOCR(a.model_dir,allow_reviewed_code=a.allow_reviewed_code)
+    output.mkdir(parents=True,exist_ok=False)
+    if source.suffix.lower()==".pdf":
+        for label,body in model.pdf_pages(source):
+            (output / ("page-"+label.split("=")[1]+".md")).write_text(body,encoding="utf-8")
+    else:
+        (output / "image.md").write_text(model.image_text(source),encoding="utf-8")
+    print("OCR results saved to",output)
+
+
+if __name__=="__main__":
+    main()

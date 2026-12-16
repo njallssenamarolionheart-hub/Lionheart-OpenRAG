@@ -113,14 +113,25 @@ def main():
     parser.add_argument("--top-k", type=int, default=3)
     parser.add_argument("--model", help="Optional local model identifier")
     parser.add_argument("--backend", choices=("ollama", "lmstudio"), default="ollama")
+    parser.add_argument("--embedding-model", help="Enable hybrid retrieval using a local LM Studio embedding model")
+    parser.add_argument("--nomic-prefix", action="store_true", help="Use Nomic retrieval task prefixes")
     args = parser.parse_args()
     try:
-        hits = Index(load_passages(args.directory)).search(args.question, args.top_k)
+        index = Index(load_passages(args.directory))
+        if args.embedding_model:
+            from semantic import hybrid_search
+            hits = hybrid_search(index, args.question, args.embedding_model, args.top_k, nomic_prefix=args.nomic_prefix)
+        else:
+            hits = index.search(args.question, args.top_k)
         if not hits:
             print("No matching evidence found.")
             return
         if args.model:
-            print(generate(args.question, hits, args.model, args.backend))
+            answer = generate(args.question, hits, args.model, args.backend)
+            print(answer)
+            citation_ids = [int(x) for x in re.findall(r"\[(\d+)\]", answer)]
+            if not citation_ids or any(x < 1 or x > len(hits) for x in citation_ids):
+                print("\nWARNING: Missing or invalid inline evidence citations. Answer is unverified.")
             print("\nRetrieved evidence (model citations are not independently verified):")
         for i, (p, score) in enumerate(hits, 1):
             print(f"\n[{i}] {p.source}:{p.start}-{p.end} (score={score:.3f})\n{p.text}")

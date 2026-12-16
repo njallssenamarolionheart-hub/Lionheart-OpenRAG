@@ -16,7 +16,7 @@ class ModelManager:
     def _run(self,args,timeout):
         if not self.executable:
             raise RuntimeError("LM Studio CLI is unavailable.")
-        r=self.runner([self.executable,*args],capture_output=True,text=True,
+        r=self.runner([self.executable,*args],capture_output=True,text=True,encoding="utf-8",errors="replace",
                       timeout=timeout,check=False)
         if r.returncode:
             raise RuntimeError("Local model command failed. Check LM Studio and memory.")
@@ -45,5 +45,6 @@ class ModelManager:
             # CPU-only managed helper, bounded context and idle expiry. Never unload other models.
             self._run(["load",key,"--identifier",alias,"--gpu","off","--context-length","2048",
                        "--parallel","1","--ttl","180","--yes"],120)
-            if alias not in self.loaded():
+            loaded=self.loaded()
+            if alias not in loaded or loaded[alias].get("modelKey")!=key:
                 raise RuntimeError("Requested model did not become available.")
